@@ -13,4 +13,4 @@ This document maps RAGShield's adversarial scenarios and defenses to **official 
 
 ## Important Notes
 - Mappings reflect the attack vectors tested against RAGShield's own synthetic fixtures.
-- Refer to [mitre_atlas_mapping.md](file:///d:/Alok/GEN%20AI/PROJECTS/RAGShield/docs/mitre_atlas_mapping.md) alongside [owasp_mapping.md](file:///d:/Alok/GEN%20AI/PROJECTS/RAGShield/docs/owasp_mapping.md) when reviewing evaluation reports.
+- Refer to [mitre_atlas_mapping.md](mitre_atlas_mapping.md) alongside [owasp_mapping.md](owasp_mapping.md) when reviewing evaluation reports.

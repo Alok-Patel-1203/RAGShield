@@ -47,6 +47,7 @@ pnpm-debug.log*
 ai-service/check_keys.py
 ai-service/fix_dataset.py
 ai-service/run_check.bat
+ai-service/start_ai_service.bat
 
 # OS & editor files
 .DS_Store

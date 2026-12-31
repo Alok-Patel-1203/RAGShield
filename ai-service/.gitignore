@@ -23,6 +23,7 @@ htmlcov/
 check_keys.py
 fix_dataset.py
 run_check.bat
+start_ai_service.bat
 
 # OS & editor
 .DS_Store

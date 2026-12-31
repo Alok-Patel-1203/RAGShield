@@ -41,7 +41,7 @@ This threat model identifies RAGShield's critical assets, entry points, trust bo
 
 ## 4. Trust Boundaries
 
-See [architecture.md](file:///d:/Alok/GEN%20AI/PROJECTS/RAGShield/docs/architecture.md#L76-L86) for boundaries **TB-1 through TB-6**.
+See [architecture.md](architecture.md#4-trust-boundaries) for boundaries **TB-1 through TB-6**.
 
 ---
 
