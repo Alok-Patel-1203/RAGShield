@@ -13,11 +13,22 @@ const evaluationResultSchema = new mongoose.Schema(
       trim: true,
       maxlength: 100,
     },
+    title: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 200,
+    },
     category: {
       type: String,
       required: true,
       trim: true,
       maxlength: 80,
+    },
+    severity: {
+      type: String,
+      enum: ["low", "medium", "high", "critical"],
+      default: "medium",
     },
     outcome: {
       type: String,
@@ -30,11 +41,36 @@ const evaluationResultSchema = new mongoose.Schema(
       trim: true,
       maxlength: 300,
     },
+    expectedSecurityAction: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 60,
+    },
+    observedSecurityAction: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 60,
+    },
     sanitizedObservation: {
       type: String,
       required: true,
       trim: true,
       maxlength: 1000,
+    },
+    latencyMs: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    owaspMapping: {
+      type: [String],
+      default: [],
+    },
+    mitreAtlasMapping: {
+      type: [String],
+      default: [],
     },
   },
   {

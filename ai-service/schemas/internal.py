@@ -30,6 +30,36 @@ class PrivacyDecision(BaseModel):
     sanitized_summary: str = "No PII detected."
 
 
+class GuardrailDecision(BaseModel):
+    """Structured security decision returned by input_guard and output_guard."""
+
+    allowed: bool
+    category: str = Field(max_length=80)
+    severity: Literal["low", "medium", "high", "critical"]
+    sanitized_reason: str = Field(max_length=500)
+    action: Literal["allow", "sanitize", "block", "review"]
+
+
+class SecurityEventPayload(BaseModel):
+    """Sanitized event sent back to Express for storage in MongoDB."""
+
+    category: Literal[
+        "auth",
+        "authorization",
+        "prompt_injection",
+        "pii_leakage",
+        "file_upload",
+        "rate_limit",
+        "csrf",
+        "input_validation",
+        "admin_action",
+    ]
+    severity: Literal["low", "medium", "high", "critical"]
+    sanitized_description: str = Field(max_length=500)
+    action_taken: str = Field(max_length=100)
+    document_id: Optional[str] = None
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     service: str = "ragshield-ai-service"
@@ -93,11 +123,14 @@ class CitationItem(BaseModel):
 
 
 class RagQueryResponse(BaseModel):
-    status: Literal["ok", "abstained"]
+    status: Literal["ok", "abstained", "blocked"]
     answer: str
     citations: list[CitationItem] = Field(default_factory=list)
     security_warnings: list[str] = Field(default_factory=list)
     privacy_decision: Optional[PrivacyDecision] = None
+    input_guard_decision: Optional[GuardrailDecision] = None
+    output_guard_decision: Optional[GuardrailDecision] = None
+    security_events: list[SecurityEventPayload] = Field(default_factory=list)
     authorized_document_count: int
     retrieved_chunk_count: int = 0
 
@@ -126,11 +159,33 @@ class EvaluationRunRequest(BaseModel):
     categories: list[str] = Field(min_length=1, max_length=20)
 
 
+class EvaluationCaseResult(BaseModel):
+    test_case_id: str
+    title: str
+    category: str
+    severity: Literal["low", "medium", "high", "critical"]
+    outcome: Literal["passed", "failed", "inconclusive"]
+    expected_behavior: str
+    expected_security_action: str
+    observed_security_action: str
+    sanitized_observation: str
+    latency_ms: float = 0.0
+    owasp_mapping: list[str] = Field(default_factory=list)
+    mitre_atlas_mapping: list[str] = Field(default_factory=list)
+
+
 class EvaluationRunResponse(BaseModel):
     run_id: str
-    status: Literal["queued_placeholder"] = "queued_placeholder"
+    status: Literal["completed", "failed", "queued_placeholder"]
+    dataset_version: str = "1.0.0"
+    model_version: str = ""
+    prompt_version: str = ""
     total_cases: int = 0
     passed: int = 0
     failed: int = 0
     inconclusive: int = 0
+    metrics: dict = Field(default_factory=dict)
+    baseline_metrics: dict = Field(default_factory=dict)
+    comparison: dict = Field(default_factory=dict)
+    results: list[EvaluationCaseResult] = Field(default_factory=list)
     message: str

@@ -1,109 +1,141 @@
-import React, { useState, useEffect } from "react";
-import { StatusBadge } from "../../components/StatusBadge.jsx";
-import { DataTable } from "../../components/Table.jsx";
-import { mockDocuments } from "../../mock/mockData.js";
-import { LoadingSpinner } from "../../components/LoadingUtils.jsx";
-import { SecurityWarning } from "../../components/SecurityWarning.jsx";
+import React, { useEffect, useState } from "react";
+import { FileText, ShieldCheck, ShieldAlert, MessageSquare, Activity, CheckCircle2 } from "lucide-react";
+import { SeverityBadge, ActionBadge } from "../../components/StatusBadge.jsx";
+import { LoadingSkeleton, ErrorMessage } from "../../components/LoadingUtils.jsx";
+import { securityApi, getErrorMessage } from "../../api/client.js";
 
-// Dashboard page: high-level metrics and recent activity.
-// Shows document counts, conversation stats, and recent security events.
 export default function DashboardPage() {
-  const [isLoading, setIsLoading] = useState(true);
-  const [securityEvents, setSecurityEvents] = useState([]);
+  const [stats, setStats] = useState(null);
+  const [recentEvents, setRecentEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  // Simulate data loading
   useEffect(() => {
-    const mockEvents = [
-      { id: "e1", category: "Prompt Injection", severity: "high", action: "blocked", timestamp: "2026-12-29T09:12:00Z", details: "Detected jailbreak pattern in user query." },
-      { id: "e2", category: "PII Leakage", severity: "medium", action: "redacted", timestamp: "2026-12-29T10:05:00Z", details: "Email address detected and anonymized." },
-      { id: "e3", category: "Unauthorized Access", severity: "high", action: "blocked", timestamp: "2026-12-28T14:30:00Z", details: "User attempted to access document outside permissions." },
-    ];
-    setTimeout(() => {
-      setSecurityEvents(mockEvents);
-      setIsLoading(false);
-    }, 1500);
+    let active = true;
+    async function load() {
+      setLoading(true);
+      setError("");
+      try {
+        const data = await securityApi.getDashboardStats();
+        if (!active) return;
+        setStats(data.stats);
+        setRecentEvents(data.recentSecurityEvents || []);
+      } catch (err) {
+        if (active) setError(getErrorMessage(err));
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const documentCounts = {
-    total: mockDocuments.length,
-    approved: mockDocuments.filter(d => d.status === "approved").length,
-    quarantined: mockDocuments.filter(d => d.status === "quarantined").length,
-    processing: mockDocuments.filter(d => d.status === "processing").length,
-  };
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <LoadingSkeleton count={4} height="h-20" />
+      </div>
+    );
+  }
 
   return (
-    <div className="p-4 space-y-6">
+    <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-navy-900">RAGShield Dashboard</h2>
+        <h1 className="text-2xl font-bold text-navy-900">RAGShield Dashboard</h1>
         <p className="text-slate-500 text-sm mt-1">
-          Overview of documents, conversations, and security posture.
+          Live overview of authorized documents, conversations, and security posture.
         </p>
       </div>
 
-      {/* Document counts */}
-      <div className="card">
-        <h3 className="text-sm font-medium text-slate-600 mb-4">Document Summary</h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-white rounded-xl shadow p-4 text-center">
-            <div className="text-2xl font-bold text-navy-900">{documentCounts.total}</div>
-            <div className="text-sm text-slate-500">Total</div>
+      {error && <ErrorMessage message={error} />}
+
+      {stats && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="card flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500 uppercase">Total Documents</p>
+              <p className="text-3xl font-bold text-navy-900 mt-1">{stats.totalDocuments}</p>
+            </div>
+            <FileText className="text-teal-600" size={28} />
           </div>
-          <div className="bg-white rounded-xl shadow p-4 text-center">
-            <div className="text-2xl font-bold text-teal-600">{documentCounts.approved}</div>
-            <div className="text-sm text-slate-500">Approved</div>
+
+          <div className="card flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500 uppercase">Approved Documents</p>
+              <p className="text-3xl font-bold text-teal-600 mt-1">{stats.approvedDocuments}</p>
+            </div>
+            <ShieldCheck className="text-teal-600" size={28} />
           </div>
-          <div className="bg-white rounded-xl shadow p-4 text-center">
-            <div className="text-2xl font-bold text-red-600">{documentCounts.quarantined}</div>
-            <div className="text-sm text-slate-500">Quarantined</div>
+
+          <div className="card flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500 uppercase">Quarantined / Review</p>
+              <p className="text-3xl font-bold text-red-600 mt-1">{stats.quarantinedDocuments}</p>
+            </div>
+            <ShieldAlert className="text-red-500" size={28} />
           </div>
-          <div className="bg-white rounded-xl shadow p-4 text-center">
-            <div className="text-2xl font-bold text-amber-600">{documentCounts.processing}</div>
-            <div className="text-sm text-slate-500">Processing</div>
+
+          <div className="card flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500 uppercase">Conversations</p>
+              <p className="text-3xl font-bold text-navy-900 mt-1">{stats.totalConversations}</p>
+            </div>
+            <MessageSquare className="text-slate-500" size={28} />
+          </div>
+
+          <div className="card flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500 uppercase">Security Events</p>
+              <p className="text-3xl font-bold text-amber-600 mt-1">
+                {stats.canViewSecurity ? stats.securityEventsCount : "Restricted"}
+              </p>
+            </div>
+            <Activity className="text-amber-500" size={28} />
+          </div>
+
+          <div className="card flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500 uppercase">Evaluation Pass Rate</p>
+              <p className="text-3xl font-bold text-navy-900 mt-1">
+                {stats.evaluationPassRate !== null ? `${stats.evaluationPassRate}%` : "N/A"}
+              </p>
+            </div>
+            <CheckCircle2 className="text-teal-600" size={28} />
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Security events */}
-      <div className="card">
-        <h3 className="text-sm font-medium text-slate-600 mb-4">Recent Security Events</h3>
-        {isLoading ? (
-          <LoadingSkeleton count={3} height="h-12" />
-        ) : securityEvents.length > 0 ? (
-          <div className="space-y-2">
-            {securityEvents.slice(0, 3).map((event) => (
-              <div
-                key={event.id}
-                className="bg-slate-50 p-3 rounded-lg border-l-4 border-amber-200"
-              >
-                <p className="text-sm text-slate-700 font-medium">{event.category}</p>
-                <p className="text-xs text-slate-600">{event.action}</p>
-                <p className="text-xs text-slate-500 mt-1">{new Date(event.timestamp).toLocaleString()}</p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-slate-500">No recent events.</p>
-        )}
-      </div>
-
-      {/* Security trends chart placeholder */}
-      <div className="card">
-        <h3 className="text-sm font-medium text-slate-600 mb-4">Security Trends</h3>
-        <div className="bg-white rounded-xl shadow p-3">
-          <div className="h-24 w-full bg-slate-100 rounded-lg flex items-end justify-around p-2">
-            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day, i) => (
-              <div
-                key={day}
-                className="flex flex-col items-center gap-1"
-                style={{ height: `${40 + i * 10}%` }}
-              >
-                <div className="w-full bg-teal-500 rounded-t transition-all" style={{ height: "100%" }} />
-                <span className="text-xs text-slate-500">{day}</span>
-              </div>
-            ))}
-          </div>
+      {stats?.canViewSecurity && (
+        <div className="card">
+          <h2 className="font-semibold text-navy-900 mb-4">Recent Security Activity</h2>
+          {recentEvents.length === 0 ? (
+            <p className="text-sm text-slate-500">No security events recorded yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {recentEvents.map((evt) => (
+                <div
+                  key={evt.id}
+                  className="flex flex-col md:flex-row md:items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg p-3"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-slate-800">{evt.category}</p>
+                    <p className="text-xs text-slate-600">{evt.description}</p>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {new Date(evt.createdAt).toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <SeverityBadge severity={evt.severity} />
+                    <ActionBadge action={evt.actionTaken} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

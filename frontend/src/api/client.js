@@ -205,3 +205,55 @@ export const chatApi = {
     return response.data;
   },
 };
+
+export const securityApi = {
+  // GET /api/security/events
+  listEvents: async (params = {}) => {
+    const response = await api.get("/security/events", { params });
+    return response.data;
+  },
+
+  // GET /api/security/events/:id
+  getEvent: async (id) => {
+    const response = await api.get(`/security/events/${id}`);
+    return response.data;
+  },
+
+  // GET /api/dashboard/stats
+  getDashboardStats: async () => {
+    const response = await api.get("/dashboard/stats");
+    return response.data;
+  },
+};
+
+export const evaluationsApi = {
+  // POST /api/evaluations/run
+  startRun: async ({ datasetName, categories }) => {
+    const response = await api.post("/evaluations/run", { datasetName, categories });
+    return response.data;
+  },
+
+  // GET /api/evaluations
+  listRuns: async () => {
+    const response = await api.get("/evaluations");
+    return response.data;
+  },
+
+  // GET /api/evaluations/:id
+  getRun: async (id) => {
+    const response = await api.get(`/evaluations/${id}`);
+    return response.data;
+  },
+
+  // GET /api/evaluations/:id/results
+  getResults: async (id, params = {}) => {
+    const response = await api.get(`/evaluations/${id}/results`, { params });
+    return response.data;
+  },
+
+  // GET /api/evaluations/:id/report
+  getReport: async (id) => {
+    const response = await api.get(`/evaluations/${id}/report`);
+    return response.data;
+  },
+};

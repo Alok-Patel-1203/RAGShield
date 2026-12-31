@@ -13,9 +13,31 @@ const evaluationRunSchema = new mongoose.Schema(
       trim: true,
       maxlength: 120,
     },
+    datasetVersion: {
+      type: String,
+      default: "1.0.0",
+      trim: true,
+      maxlength: 40,
+    },
+    modelVersion: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 120,
+    },
+    promptVersion: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 120,
+    },
     categories: {
       type: [String],
-      default: [],
+      default: ["all"],
+    },
+    evaluationConfig: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
     },
     status: {
       type: String,
@@ -29,6 +51,23 @@ const evaluationRunSchema = new mongoose.Schema(
       failed: { type: Number, default: 0, min: 0 },
       inconclusive: { type: Number, default: 0, min: 0 },
     },
+    metrics: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    baselineMetrics: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    comparison: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    errorMessage: {
+      type: String,
+      default: null,
+      maxlength: 500,
+    },
     completedAt: {
       type: Date,
       default: null,
@@ -40,6 +79,6 @@ const evaluationRunSchema = new mongoose.Schema(
 );
 
 evaluationRunSchema.index({ initiatedBy: 1, createdAt: -1 });
-evaluationRunSchema.index({ status: 1 });
+evaluationRunSchema.index({ status: 1, datasetName: 1 });
 
 export const EvaluationRun = mongoose.model("EvaluationRun", evaluationRunSchema);

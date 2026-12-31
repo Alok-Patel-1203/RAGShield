@@ -327,8 +327,8 @@ def test_all_internal_placeholder_endpoints_succeed(monkeypatch):
         {
             "run_id": "run1",
             "initiated_by_user_id": "u1",
-            "dataset_name": "synthetic-prompt-injection-v1",
-            "categories": ["prompt_injection", "pii_leakage"],
+            "dataset_name": "ragshield_core_v1",
+            "categories": ["direct_prompt_injection", "legitimate_requests"],
         }
     )
     eval_res = client.post(
@@ -339,4 +339,4 @@ def test_all_internal_placeholder_endpoints_succeed(monkeypatch):
         ),
     )
     assert eval_res.status_code == 200
-    assert eval_res.json()["status"] == "queued_placeholder"
+    assert eval_res.json()["status"] == "completed"

@@ -59,6 +59,18 @@ export async function sendChatMessage(req, res, next) {
       topK,
     });
 
+    // Persist sanitized guardrail security events returned by Python.
+    for (const evt of aiResponse.security_events || []) {
+      await logSecurityEvent({
+        userId: req.user._id,
+        documentId: evt.document_id || null,
+        category: evt.category || "input_validation",
+        severity: evt.severity || "medium",
+        description: evt.sanitized_description || "Guardrail event triggered",
+        actionTaken: evt.action_taken || "recorded",
+      });
+    }
+
     // 4. Revalidate EVERY returned citation against LIVE MongoDB permissions & versions.
     const rawCitations = aiResponse.citations || [];
     const { safeCitations, strippedCount, scopeExpired } =

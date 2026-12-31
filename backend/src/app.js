@@ -14,6 +14,8 @@ import authRoutes from "./routes/authRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import documentRoutes from "./routes/documentRoutes.js";
 import chatRoutes from "./routes/chatRoutes.js";
+import securityRoutes from "./routes/securityRoutes.js";
+import evaluationRoutes from "./routes/evaluationRoutes.js";
 
 export function createApp() {
   const app = express();
@@ -55,6 +57,8 @@ export function createApp() {
   app.use("/api/admin", adminRoutes);
   app.use("/api/documents", documentRoutes);
   app.use("/api", chatRoutes);
+  app.use("/api", securityRoutes);
+  app.use("/api/evaluations", evaluationRoutes);
 
   // Unknown route + centralized safe error handler.
   app.use(notFoundMiddleware);

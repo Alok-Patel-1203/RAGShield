@@ -63,6 +63,13 @@ class Settings(BaseSettings):
     groq_chat_model: str = Field(default="llama-3.3-70b-versatile")
     llm_temperature: float = Field(default=0.0, ge=0.0, le=1.0)
     llm_timeout_seconds: int = Field(default=30, ge=5, le=120)
+    llm_max_output_tokens: int = Field(default=512, ge=64, le=4096)
+    llm_max_retries: int = Field(default=1, ge=0, le=3)
+
+    # Input & output guardrails
+    guardrail_enable_llm_classifier: bool = Field(default=False)
+    guardrail_enable_nemo: bool = Field(default=False)
+    guardrail_max_query_chars: int = Field(default=4000, ge=100, le=16000)
 
 
 @lru_cache

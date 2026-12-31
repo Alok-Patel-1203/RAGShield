@@ -81,3 +81,16 @@ export const adminDocumentReviewSchema = z
       .max(500, "Review reason is too long"),
   })
   .strict();
+
+export const APPROVED_EVALUATION_DATASETS = ["ragshield_core_v1"];
+
+export const evaluationRunRequestSchema = z
+  .object({
+    datasetName: z.enum(APPROVED_EVALUATION_DATASETS),
+    categories: z
+      .array(z.string().trim().min(1).max(60))
+      .min(1, "Select at least one category")
+      .max(20)
+      .default(["all"]),
+  })
+  .strict();

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from evaluation.runner import run_evaluation_placeholder
+from evaluation.runner import EvaluationDatasetError, run_evaluation_suite
 from schemas.internal import (
     DocumentDeleteRequest,
     DocumentDeleteResponse,
@@ -74,5 +74,8 @@ async def run_evaluation(
     payload: EvaluationRunRequest,
     _claims: dict = Depends(require_service_scope("evaluations:run", require_replay_check=True)),
 ):
-    """Validate and start a synthetic adversarial evaluation run (placeholder)."""
-    return run_evaluation_placeholder(payload)
+    """Execute an approved synthetic adversarial evaluation dataset."""
+    try:
+        return run_evaluation_suite(payload)
+    except EvaluationDatasetError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
