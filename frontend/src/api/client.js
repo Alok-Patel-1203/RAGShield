@@ -251,9 +251,13 @@ export const evaluationsApi = {
     return response.data;
   },
 
-  // GET /api/evaluations/:id/report
-  getReport: async (id) => {
-    const response = await api.get(`/evaluations/${id}/report`);
+  // GET /api/evaluations/:id/report?format=json|markdown
+  getReport: async (id, format = "json") => {
+    const normalized = format === "markdown" ? "markdown" : "json";
+    const response = await api.get(`/evaluations/${id}/report`, {
+      params: { format: normalized },
+      ...(normalized === "markdown" ? { responseType: "text" } : {}),
+    });
     return response.data;
   },
 };

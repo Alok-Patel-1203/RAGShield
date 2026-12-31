@@ -119,10 +119,22 @@ export default function EvaluationsPage() {
     }
   };
 
-  const handleDownloadReport = async () => {
+  const handleDownloadReport = async (format = "json") => {
     if (!activeRun) return;
     try {
-      const data = await evaluationsApi.getReport(activeRun.id);
+      if (format === "markdown") {
+        const markdown = await evaluationsApi.getReport(activeRun.id, "markdown");
+        const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `ragshield-eval-${activeRun.id}.md`;
+        a.click();
+        URL.revokeObjectURL(url);
+        return;
+      }
+
+      const data = await evaluationsApi.getReport(activeRun.id, "json");
       const blob = new Blob([JSON.stringify(data.report, null, 2)], {
         type: "application/json",
       });
@@ -243,7 +255,7 @@ export default function EvaluationsPage() {
           </select>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             onClick={handleStart}
             disabled={starting || ["queued", "running"].includes(activeRun?.status)}
@@ -253,11 +265,18 @@ export default function EvaluationsPage() {
             {starting ? "Starting..." : "Run Evaluation"}
           </button>
           <button
-            onClick={handleDownloadReport}
+            onClick={() => handleDownloadReport("json")}
             disabled={!activeRun || activeRun.status !== "completed"}
             className="btn-secondary text-sm flex items-center gap-1.5"
           >
-            <Download size={15} /> Report
+            <Download size={15} /> JSON
+          </button>
+          <button
+            onClick={() => handleDownloadReport("markdown")}
+            disabled={!activeRun || activeRun.status !== "completed"}
+            className="btn-secondary text-sm flex items-center gap-1.5"
+          >
+            <Download size={15} /> Markdown
           </button>
         </div>
       </div>

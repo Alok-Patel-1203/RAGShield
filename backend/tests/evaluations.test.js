@@ -175,6 +175,33 @@ describe("RAGShield Phase 8 — Adversarial Evaluation APIs", () => {
     expect(reportRes.status).toBe(200);
     expect(reportRes.body.report.run.modelVersion).toBe("deterministic-local-ragshield-v1");
 
+    const mdReportRes = await request(app)
+      .get(`/api/evaluations/${runId}/report?format=markdown`)
+      .set("Cookie", analyst.cookies);
+    expect(mdReportRes.status).toBe(200);
+    expect(mdReportRes.headers["content-type"]).toContain("text/markdown");
+    expect(mdReportRes.headers["content-disposition"]).toContain(".md");
+    expect(mdReportRes.text).toContain("# RAGShield Evaluation Report");
+    expect(mdReportRes.text).toContain("DPI-01");
+
+    const jsonDownloadRes = await request(app)
+      .get(`/api/evaluations/${runId}/report?format=json&download=true`)
+      .set("Cookie", analyst.cookies);
+    expect(jsonDownloadRes.status).toBe(200);
+    expect(jsonDownloadRes.headers["content-disposition"]).toContain(".json");
+
+    const badFormatRes = await request(app)
+      .get(`/api/evaluations/${runId}/report?format=pdf`)
+      .set("Cookie", analyst.cookies);
+    expect(badFormatRes.status).toBe(400);
+
+    // Ordinary user cannot download evaluation reports
+    const ordinary = await createAndLoginUser("bob@example.com", "user");
+    const forbiddenReportRes = await request(app)
+      .get(`/api/evaluations/${runId}/report?format=markdown`)
+      .set("Cookie", ordinary.cookies);
+    expect(forbiddenReportRes.status).toBe(403);
+
     // Simulate an already-running job for the same dataset -> 409 duplicate
     await EvaluationRun.create({
       initiatedBy: analyst.user._id,
