@@ -155,12 +155,13 @@ describe("RAGShield Phase 4 — Documents, Authorization & Chat APIs", () => {
     const alice = await createAndLoginUser("alice@example.com");
     const bob = await createAndLoginUser("bob@example.com");
 
-    // Alice uploads a document
+    // Alice uploads a private document
     const uploadRes = await request(app)
       .post("/api/documents/upload")
       .set("Cookie", alice.cookies)
       .set("X-CSRF-Token", alice.csrfToken)
       .field("title", "Alice Private Notes")
+      .field("classification", "private")
       .attach("file", Buffer.from("Secret quarterly review notes."), {
         filename: "notes.txt",
         contentType: "text/plain",

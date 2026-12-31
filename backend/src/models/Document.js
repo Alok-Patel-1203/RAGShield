@@ -3,6 +3,8 @@ import { USER_DEPARTMENTS } from "./User.js";
 
 export const DOCUMENT_CLASSIFICATIONS = [
   "public",
+  "department",
+  "private",
   "internal",
   "confidential",
   "restricted",
@@ -77,7 +79,7 @@ const documentSchema = new mongoose.Schema(
     classification: {
       type: String,
       enum: DOCUMENT_CLASSIFICATIONS,
-      default: "internal",
+      default: "private",
       required: true,
     },
     department: {
@@ -152,6 +154,13 @@ const documentSchema = new mongoose.Schema(
       trim: true,
       maxlength: 500,
       default: null,
+    },
+    // Structured privacy redaction summary (non-reversible counts only; no raw PII)
+    privacyDecision: {
+      piiDetected: { type: Boolean, default: false },
+      entityCounts: { type: Map, of: Number, default: {} },
+      totalEntitiesRedacted: { type: Number, default: 0 },
+      sanitizedSummary: { type: String, trim: true, maxlength: 500, default: "" },
     },
     // Soft-delete flag immediately excludes the document from retrieval & APIs
     // even if remote Qdrant vector cleanup temporarily fails.

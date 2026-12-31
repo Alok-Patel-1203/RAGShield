@@ -1,6 +1,6 @@
 
 import React, { useEffect, useState } from "react";
-import { Upload, FileText, Trash2, Loader2, ShieldAlert, RefreshCw, CheckCircle, XCircle } from "lucide-react";
+import { Upload, FileText, Trash2, Loader2, ShieldAlert, RefreshCw, CheckCircle, XCircle, Lock, Download } from "lucide-react";
 import { StatusBadge, SeverityBadge } from "../../components/StatusBadge.jsx";
 import { ConfirmDialog } from "../../components/Documents.jsx";
 import { LoadingSpinner, ErrorMessage } from "../../components/LoadingUtils.jsx";
@@ -8,7 +8,7 @@ import { adminApi, documentsApi, getErrorMessage } from "../../api/client.js";
 import { useAuth } from "../../context/AuthContext.jsx";
 
 export default function DocumentsPage() {
-  const { isAdmin } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [documents, setDocuments] = useState([]);
   const [quarantineDocs, setQuarantineDocs] = useState([]);
   const [reviewReasons, setReviewReasons] = useState({});
@@ -17,11 +17,14 @@ export default function DocumentsPage() {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [title, setTitle] = useState("");
-  const [classification, setClassification] = useState("internal");
+  const [classification, setClassification] = useState("private");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pendingDelete, setPendingDelete] = useState(null);
   const [detailsDoc, setDetailsDoc] = useState(null);
+  const [permDoc, setPermDoc] = useState(null);
+  const [permClass, setPermClass] = useState("private");
+  const [permUsersText, setPermUsersText] = useState("");
 
   const loadDocuments = async () => {
     setLoadingList(true);
@@ -128,6 +131,33 @@ export default function DocumentsPage() {
     }
   };
 
+  const openPermissionsModal = (doc) => {
+    setPermDoc(doc);
+    setPermClass(doc.classification === "internal" ? "department" : doc.classification === "confidential" || doc.classification === "restricted" ? "private" : doc.classification);
+    setPermUsersText((doc.allowedUsers || []).join(", "));
+  };
+
+  const handleSavePermissions = async () => {
+    if (!permDoc) return;
+    setError("");
+    setNotice("");
+    const allowedUsers = permUsersText
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    try {
+      await documentsApi.updatePermissions(permDoc.id, {
+        classification: permClass,
+        allowedUsers,
+      });
+      setPermDoc(null);
+      setNotice("Document permissions updated.");
+      await loadDocuments();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
@@ -165,10 +195,9 @@ export default function DocumentsPage() {
               className="input"
               disabled={uploading}
             >
-              <option value="public">Public</option>
-              <option value="internal">Internal</option>
-              <option value="confidential">Confidential</option>
-              <option value="restricted">Restricted</option>
+              <option value="private">Private (Owner &amp; Allowlist)</option>
+              <option value="department">Department Members</option>
+              <option value="public">Public (Authenticated Users)</option>
             </select>
           </div>
         </div>
@@ -267,6 +296,20 @@ export default function DocumentsPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={doc.processingStatus} />
                   <StatusBadge status={doc.securityStatus} />
+                  <a
+                    href={documentsApi.getDownloadUrl(doc.id)}
+                    className="btn-secondary text-xs flex items-center gap-1"
+                  >
+                    <Download size={13} /> Download
+                  </a>
+                  {doc.ownerId === user?.id && (
+                    <button
+                      onClick={() => openPermissionsModal(doc)}
+                      className="btn-secondary text-xs flex items-center gap-1"
+                    >
+                      <Lock size={13} /> Access
+                    </button>
+                  )}
                   <button
                     onClick={() => setDetailsDoc(doc)}
                     className="btn-secondary text-xs"
@@ -414,6 +457,51 @@ export default function DocumentsPage() {
             <button onClick={() => setDetailsDoc(null)} className="btn-secondary w-full mt-5">
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {permDoc && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl p-6 w-full max-w-md space-y-4">
+            <h3 className="font-bold text-navy-900">Manage Permissions — {permDoc.title}</h3>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Classification
+              </label>
+              <select
+                value={permClass}
+                onChange={(e) => setPermClass(e.target.value)}
+                className="input"
+              >
+                <option value="private">Private (Owner &amp; Allowlist only)</option>
+                <option value="department">Department Members ({permDoc.department})</option>
+                <option value="public">Public (All Authenticated Users)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Explicitly Authorized User IDs (comma-separated)
+              </label>
+              <input
+                type="text"
+                value={permUsersText}
+                onChange={(e) => setPermUsersText(e.target.value)}
+                className="input"
+                placeholder="e.g. 64b1f0..., 64b2a1..."
+              />
+              <p className="text-xs text-slate-500 mt-1">
+                Admins do not automatically gain access to private documents.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={handleSavePermissions} className="btn-primary flex-1 text-sm">
+                Save Permissions
+              </button>
+              <button onClick={() => setPermDoc(null)} className="btn-secondary flex-1 text-sm">
+                Cancel
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -194,7 +194,10 @@ def scan_document_content(
         if should_call_llm:
             classifier_fn = llm_classifier or _default_llm_classifier
             try:
-                llm_out = classifier_fn(full_text)
+                # Anonymize PII before sending document excerpts to optional external LLM classifier.
+                from security.pii_guard import anonymize_text
+                safe_excerpt, _ = anonymize_text(full_text)
+                llm_out = classifier_fn(safe_excerpt)
                 llm_score = max(0, min(100, int(llm_out.get("risk_score", 0))))
                 score = max(score, llm_score)
                 for cat in llm_out.get("categories", []):

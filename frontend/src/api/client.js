@@ -158,6 +158,24 @@ export const documentsApi = {
     const response = await api.delete(`/documents/${id}`);
     return response.data;
   },
+
+  // PATCH /api/documents/:id/permissions (owner-only)
+  updatePermissions: async (id, { classification, allowedUsers }) => {
+    const payload = {};
+    if (classification !== undefined) payload.classification = classification;
+    if (allowedUsers !== undefined) payload.allowedUsers = allowedUsers;
+    const response = await api.patch(`/documents/${id}/permissions`, payload);
+    return response.data;
+  },
+
+  // GET /api/documents/:id/security-report
+  getSecurityReport: async (id) => {
+    const response = await api.get(`/documents/${id}/security-report`);
+    return response.data;
+  },
+
+  // Download URL (uses HttpOnly cookie credentials directly via browser)
+  getDownloadUrl: (id) => `${API_BASE_URL}/documents/${id}/download`,
 };
 
 export const chatApi = {

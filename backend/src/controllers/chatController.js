@@ -1,28 +1,12 @@
 import { Conversation } from "../models/Conversation.js";
-import { Document } from "../models/Document.js";
 import { Message } from "../models/Message.js";
 import { queryRagInAiService } from "../services/aiService.js";
+import {
+  getAuthorizedSearchableScope,
+  revalidateAuthorizedCitations,
+} from "../services/permissionService.js";
 import { logSecurityEvent } from "../services/securityEventService.js";
 import { AppError } from "../utils/appError.js";
-
-// Resolves all searchable, non-deleted documents the user is authorized to query.
-async function getAuthorizedSearchableDocs(user) {
-  const baseFilter = {
-    isDeleted: false,
-    processingStatus: "completed",
-    securityStatus: "approved",
-  };
-
-  const queryFilter =
-    user.role === "admin"
-      ? baseFilter
-      : {
-          ...baseFilter,
-          $or: [{ ownerId: user._id }, { allowedUsers: user._id }],
-        };
-
-  return Document.find(queryFilter).select("_id title version").lean();
-}
 
 // POST /api/chat
 export async function sendChatMessage(req, res, next) {
@@ -53,16 +37,8 @@ export async function sendChatMessage(req, res, next) {
       });
     }
 
-    // 2. Determine authorized document IDs & versions from MongoDB.
-    const authorizedDocs = await getAuthorizedSearchableDocs(req.user);
-    const authorizedDocMap = new Map(
-      authorizedDocs.map((d) => [d._id.toString(), d])
-    );
-    const authorizedDocumentIds = Array.from(authorizedDocMap.keys());
-    const authorizedDocumentVersions = {};
-    for (const doc of authorizedDocs) {
-      authorizedDocumentVersions[doc._id.toString()] = doc.version;
-    }
+    // 2. Compute a short-lived authorization scope from trusted MongoDB records.
+    const scope = await getAuthorizedSearchableScope(req.user);
 
     // Save the user's message.
     await Message.create({
@@ -77,38 +53,46 @@ export async function sendChatMessage(req, res, next) {
     const aiResponse = await queryFn({
       userId: req.user._id.toString(),
       query: question,
-      authorizedDocumentIds,
-      authorizedDocumentVersions,
+      authorizedDocumentIds: scope.authorizedDocumentIds,
+      authorizedDocumentVersions: scope.authorizedDocumentVersions,
       conversationId: conversation._id.toString(),
       topK,
     });
 
-    // 4. Re-check EVERY returned citation reference against MongoDB records.
-    const safeCitations = [];
-    for (const cit of aiResponse.citations || []) {
-      const trustedDoc = authorizedDocMap.get(String(cit.document_id));
-      if (!trustedDoc) {
-        await logSecurityEvent({
-          userId: req.user._id,
-          category: "authorization",
-          severity: "critical",
-          description: "AI service returned unauthorized citation reference; stripped before response",
-          actionTaken: "citation_stripped",
-        });
-        continue;
-      }
-      safeCitations.push({
-        documentId: trustedDoc._id,
-        documentTitle: trustedDoc.title,
-        pageNumber: cit.page_number || 1,
-        snippet: String(cit.snippet || "").slice(0, 500),
-      });
-    }
+    // 4. Revalidate EVERY returned citation against LIVE MongoDB permissions & versions.
+    const rawCitations = aiResponse.citations || [];
+    const { safeCitations, strippedCount, scopeExpired } =
+      await revalidateAuthorizedCitations(req.user, rawCitations, scope);
 
-    const answerText = String(aiResponse.answer || "");
     const securityWarnings = Array.isArray(aiResponse.security_warnings)
       ? aiResponse.security_warnings.map(String)
       : [];
+
+    let answerText = String(aiResponse.answer || "");
+    let responseStatus = aiResponse.status || "ok";
+
+    if (scopeExpired || strippedCount > 0) {
+      await logSecurityEvent({
+        userId: req.user._id,
+        category: "authorization",
+        severity: "critical",
+        description: scopeExpired
+          ? "Authorization scope expired before returning RAG results; discarded"
+          : `Stripped ${strippedCount} unauthorized or stale citation(s) after live permission revalidation`,
+        actionTaken: "result_discarded_or_stripped",
+      });
+
+      // If all citations were invalidated due to a permission/version change,
+      // discard the generated answer too so revoked content is not leaked.
+      if (rawCitations.length > 0 && safeCitations.length === 0) {
+        answerText =
+          "Access permissions for the referenced documents changed during retrieval. Please retry your question.";
+        responseStatus = "abstained";
+        securityWarnings.push(
+          "Response withheld because document permissions changed during retrieval."
+        );
+      }
+    }
 
     // 5. Persist sanitized assistant message.
     const assistantMsg = await Message.create({
@@ -123,7 +107,7 @@ export async function sendChatMessage(req, res, next) {
 
     return res.status(200).json({
       conversationId: conversation._id.toString(),
-      status: aiResponse.status || "ok",
+      status: responseStatus,
       answer: assistantMsg.sanitizedContent,
       citations: safeCitations.map((c) => ({
         documentId: c.documentId.toString(),
@@ -132,6 +116,7 @@ export async function sendChatMessage(req, res, next) {
         snippet: c.snippet,
       })),
       securityWarnings,
+      privacyDecision: aiResponse.privacy_decision || null,
     });
   } catch (err) {
     next(err);
@@ -174,6 +159,28 @@ export async function getConversationById(req, res, next) {
       .sort({ createdAt: 1 })
       .lean();
 
+    // Re-filter historical citations so revoked/deleted documents are not exposed.
+    const sanitizedMessages = [];
+    for (const m of messages) {
+      const { safeCitations } = await revalidateAuthorizedCitations(
+        req.user,
+        m.citations || [],
+        null
+      );
+      sanitizedMessages.push({
+        id: m._id.toString(),
+        role: m.role,
+        content: m.sanitizedContent,
+        citations: safeCitations.map((c) => ({
+          documentId: c.documentId.toString(),
+          documentTitle: c.documentTitle,
+          pageNumber: c.pageNumber,
+          snippet: c.snippet,
+        })),
+        createdAt: m.createdAt,
+      });
+    }
+
     return res.status(200).json({
       conversation: {
         id: conversation._id.toString(),
@@ -181,18 +188,7 @@ export async function getConversationById(req, res, next) {
         createdAt: conversation.createdAt,
         updatedAt: conversation.updatedAt,
       },
-      messages: messages.map((m) => ({
-        id: m._id.toString(),
-        role: m.role,
-        content: m.sanitizedContent,
-        citations: (m.citations || []).map((c) => ({
-          documentId: c.documentId.toString(),
-          documentTitle: c.documentTitle,
-          pageNumber: c.pageNumber,
-          snippet: c.snippet,
-        })),
-        createdAt: m.createdAt,
-      })),
+      messages: sanitizedMessages,
     });
   } catch (err) {
     next(err);

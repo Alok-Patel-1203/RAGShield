@@ -1,7 +1,10 @@
 import crypto from "crypto";
+import fs from "fs";
 import path from "path";
 import { Document, SECURITY_STATUSES } from "../models/Document.js";
+import { User } from "../models/User.js";
 import {
+  UPLOAD_ROOT,
   removeStoredFileSafely,
   validateStoredFileContent,
 } from "../middleware/uploadMiddleware.js";
@@ -9,11 +12,40 @@ import {
   deleteDocumentInAiService,
   processDocumentInAiService,
 } from "../services/aiService.js";
+import {
+  buildListDocumentsFilter,
+  canUserAccessDocument,
+} from "../services/permissionService.js";
 import { logSecurityEvent } from "../services/securityEventService.js";
 import { AppError } from "../utils/appError.js";
 import { documentUploadMetadataSchema } from "../utils/schemas.js";
 
+function normalizePrivacyDecision(rawPrivacy) {
+  if (!rawPrivacy || typeof rawPrivacy !== "object") return null;
+  const counts = {};
+  if (rawPrivacy.entity_counts && typeof rawPrivacy.entity_counts === "object") {
+    for (const [k, v] of Object.entries(rawPrivacy.entity_counts)) {
+      counts[String(k)] = Number(v) || 0;
+    }
+  }
+  return {
+    piiDetected: Boolean(rawPrivacy.pii_detected),
+    entityCounts: counts,
+    totalEntitiesRedacted: Number(rawPrivacy.total_entities_redacted || 0),
+    sanitizedSummary: String(rawPrivacy.sanitized_summary || "").slice(0, 500),
+  };
+}
+
 export function formatDocumentResponse(doc) {
+  const privacyRaw = doc.privacyDecision;
+  let entityCounts = {};
+  if (privacyRaw?.entityCounts) {
+    entityCounts =
+      privacyRaw.entityCounts instanceof Map
+        ? Object.fromEntries(privacyRaw.entityCounts.entries())
+        : privacyRaw.entityCounts;
+  }
+
   return {
     id: doc._id.toString(),
     title: doc.title,
@@ -23,6 +55,7 @@ export function formatDocumentResponse(doc) {
     ownerId: doc.ownerId.toString(),
     classification: doc.classification,
     department: doc.department,
+    allowedUsers: (doc.allowedUsers || []).map((id) => id.toString()),
     securityStatus: doc.securityStatus,
     processingStatus: doc.processingStatus,
     processingError: doc.processingError,
@@ -36,6 +69,14 @@ export function formatDocumentResponse(doc) {
           severity: doc.scanResult.severity,
           sanitizedReason: doc.scanResult.sanitizedReason,
           recommendedAction: doc.scanResult.recommendedAction,
+        }
+      : null,
+    privacyDecision: privacyRaw
+      ? {
+          piiDetected: Boolean(privacyRaw.piiDetected),
+          entityCounts,
+          totalEntitiesRedacted: Number(privacyRaw.totalEntitiesRedacted || 0),
+          sanitizedSummary: privacyRaw.sanitizedSummary || "",
         }
       : null,
     reviewedBy: doc.reviewedBy ? doc.reviewedBy.toString() : null,
@@ -65,15 +106,6 @@ function normalizeScanResult(rawScan) {
   };
 }
 
-function canUserAccessDocument(doc, user) {
-  if (!doc || doc.isDeleted) return false;
-  if (user.role === "admin") return true;
-  if (doc.ownerId.toString() === user._id.toString()) return true;
-  return (doc.allowedUsers || []).some(
-    (allowedId) => allowedId.toString() === user._id.toString()
-  );
-}
-
 // POST /api/documents/upload
 export async function uploadDocument(req, res, next) {
   const uploadedFilePath = req.file?.path;
@@ -84,7 +116,7 @@ export async function uploadDocument(req, res, next) {
 
     const parsedMeta = documentUploadMetadataSchema.safeParse({
       title: req.body?.title || path.parse(req.file.originalname).name,
-      classification: req.body?.classification || "internal",
+      classification: req.body?.classification || "private",
     });
     if (!parsedMeta.success) {
       const msg = parsedMeta.error.issues.map((i) => i.message).join("; ");
@@ -98,8 +130,6 @@ export async function uploadDocument(req, res, next) {
     const contentHash = crypto.createHash("sha256").update(buffer).digest("hex");
     const safeOriginalName = path.basename(req.file.originalname).slice(0, 255);
 
-    // Duplicate detection scoped strictly to the uploader's authorized documents
-    // (never leaks whether another user has uploaded the same file).
     const duplicate = await Document.findOne({
       ownerId: req.user._id,
       contentHash,
@@ -115,7 +145,6 @@ export async function uploadDocument(req, res, next) {
       );
     }
 
-    // Automatic version tracking scoped to the uploader's documents with same title.
     const latestSameTitle = await Document.findOne({
       ownerId: req.user._id,
       title: parsedMeta.data.title,
@@ -125,7 +154,6 @@ export async function uploadDocument(req, res, next) {
       .select("version");
     const nextVersion = latestSameTitle ? latestSameTitle.version + 1 : 1;
 
-    // Save metadata in MongoDB FIRST as pending/processing (NOT searchable yet).
     const doc = await Document.create({
       title: parsedMeta.data.title,
       originalFilename: safeOriginalName,
@@ -160,8 +188,8 @@ export async function uploadDocument(req, res, next) {
       });
 
       const scanResult = normalizeScanResult(aiResult.scan_result);
+      const privacyDecision = normalizePrivacyDecision(aiResult.privacy_decision);
       const rawStatus = aiResult.security_status;
-      // Fail closed to quarantined if an unexpected status is returned.
       const resolvedSecurityStatus = SECURITY_STATUSES.includes(rawStatus)
         ? rawStatus
         : "quarantined";
@@ -171,6 +199,9 @@ export async function uploadDocument(req, res, next) {
       doc.pageCount = aiResult.pages_extracted || 0;
       doc.chunkCount = aiResult.chunks_created || 0;
       doc.scanResult = scanResult;
+      if (privacyDecision) {
+        doc.privacyDecision = privacyDecision;
+      }
       doc.processingError =
         doc.processingStatus === "failed" ? aiResult.message || "Processing failed" : null;
       await doc.save();
@@ -201,7 +232,6 @@ export async function uploadDocument(req, res, next) {
         ...(warning ? { warning } : {}),
       });
     } catch (aiErr) {
-      // Fail closed: keep document quarantined/pending and unsearchable.
       doc.processingStatus = "failed";
       doc.securityStatus = "pending";
       doc.processingError = aiErr.message || "AI service processing failed";
@@ -232,15 +262,9 @@ export async function uploadDocument(req, res, next) {
 // GET /api/documents
 export async function listDocuments(req, res, next) {
   try {
-    const filter =
-      req.user.role === "admin"
-        ? { isDeleted: false }
-        : {
-            isDeleted: false,
-            $or: [{ ownerId: req.user._id }, { allowedUsers: req.user._id }],
-          };
-
-    const docs = await Document.find(filter).sort({ createdAt: -1 });
+    const docs = await Document.find(buildListDocumentsFilter(req.user)).sort({
+      createdAt: -1,
+    });
     return res.status(200).json({
       documents: docs.map(formatDocumentResponse),
     });
@@ -268,6 +292,143 @@ export async function getDocumentById(req, res, next) {
       });
       throw new AppError(403, "Forbidden: you do not have access to this document", "FORBIDDEN");
     }
+
+    return res.status(200).json({
+      document: formatDocumentResponse(doc),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// GET /api/documents/:id/download
+export async function downloadDocument(req, res, next) {
+  try {
+    const doc = await Document.findOne({ _id: req.params.id, isDeleted: false }).select(
+      "+storagePath"
+    );
+    if (!doc) {
+      throw new AppError(404, "Document not found", "DOCUMENT_NOT_FOUND");
+    }
+
+    if (!canUserAccessDocument(doc, req.user)) {
+      await logSecurityEvent({
+        userId: req.user._id,
+        documentId: doc._id,
+        category: "authorization",
+        severity: "high",
+        description: "Unauthorized attempt to download document",
+        actionTaken: "blocked",
+      });
+      throw new AppError(403, "Forbidden: you do not have access to this document", "FORBIDDEN");
+    }
+
+    const resolved = path.resolve(doc.storagePath || "");
+    const rootPrefix = `${path.resolve(UPLOAD_ROOT)}${path.sep}`;
+    if (!resolved.startsWith(rootPrefix) || !fs.existsSync(resolved)) {
+      throw new AppError(404, "Stored document file not found", "FILE_NOT_FOUND");
+    }
+
+    res.setHeader("Content-Type", doc.mimeType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    const safeName = path.basename(doc.originalFilename).replace(/[^\w.\- ]+/g, "_");
+    res.setHeader("Content-Disposition", `attachment; filename="${safeName}"`);
+    return res.sendFile(resolved);
+  } catch (err) {
+    next(err);
+  }
+}
+
+// GET /api/documents/:id/security-report
+export async function getDocumentSecurityReport(req, res, next) {
+  try {
+    const doc = await Document.findOne({ _id: req.params.id, isDeleted: false });
+    if (!doc) {
+      throw new AppError(404, "Document not found", "DOCUMENT_NOT_FOUND");
+    }
+
+    if (!canUserAccessDocument(doc, req.user)) {
+      await logSecurityEvent({
+        userId: req.user._id,
+        documentId: doc._id,
+        category: "authorization",
+        severity: "high",
+        description: "Unauthorized attempt to read document security report",
+        actionTaken: "blocked",
+      });
+      throw new AppError(403, "Forbidden: you do not have access to this security report", "FORBIDDEN");
+    }
+
+    const formatted = formatDocumentResponse(doc);
+    return res.status(200).json({
+      report: {
+        documentId: formatted.id,
+        title: formatted.title,
+        version: formatted.version,
+        classification: formatted.classification,
+        securityStatus: formatted.securityStatus,
+        processingStatus: formatted.processingStatus,
+        scanResult: formatted.scanResult,
+        privacyDecision: formatted.privacyDecision,
+        reviewedBy: formatted.reviewedBy,
+        reviewedAt: formatted.reviewedAt,
+        reviewReason: formatted.reviewReason,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// PATCH /api/documents/:id/permissions
+// Only the document OWNER can change classification or allowedUsers.
+export async function updateDocumentPermissions(req, res, next) {
+  try {
+    const doc = await Document.findOne({ _id: req.params.id, isDeleted: false });
+    if (!doc) {
+      throw new AppError(404, "Document not found", "DOCUMENT_NOT_FOUND");
+    }
+
+    if (doc.ownerId.toString() !== req.user._id.toString()) {
+      await logSecurityEvent({
+        userId: req.user._id,
+        documentId: doc._id,
+        category: "authorization",
+        severity: "high",
+        description: "Non-owner attempted to change document permissions",
+        actionTaken: "blocked",
+      });
+      throw new AppError(403, "Forbidden: only the document owner can modify permissions", "FORBIDDEN");
+    }
+
+    if (req.body.classification !== undefined) {
+      doc.classification = req.body.classification;
+    }
+
+    if (req.body.allowedUsers !== undefined) {
+      const uniqueIds = Array.from(new Set(req.body.allowedUsers));
+      // Verify every allowed user exists and is active.
+      if (uniqueIds.length > 0) {
+        const validUsers = await User.find({
+          _id: { $in: uniqueIds },
+          isActive: true,
+        }).select("_id");
+        doc.allowedUsers = validUsers.map((u) => u._id);
+      } else {
+        doc.allowedUsers = [];
+      }
+    }
+
+    await doc.save();
+
+    await logSecurityEvent({
+      userId: req.user._id,
+      documentId: doc._id,
+      category: "authorization",
+      severity: "low",
+      description: `Document permissions updated (classification: ${doc.classification}, allowedUsers: ${doc.allowedUsers.length})`,
+      actionTaken: "permissions_updated",
+    });
 
     return res.status(200).json({
       document: formatDocumentResponse(doc),

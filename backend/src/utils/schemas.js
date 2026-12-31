@@ -46,9 +46,23 @@ export const adminUpdateUserSchema = z
 export const documentUploadMetadataSchema = z
   .object({
     title: z.string().trim().min(1, "Title is required").max(200),
-    classification: z.enum(DOCUMENT_CLASSIFICATIONS).default("internal"),
+    classification: z.enum(DOCUMENT_CLASSIFICATIONS).default("private"),
   })
   .strict();
+
+export const documentPermissionsUpdateSchema = z
+  .object({
+    classification: z.enum(DOCUMENT_CLASSIFICATIONS).optional(),
+    allowedUsers: z
+      .array(z.string().regex(objectIdRegex, "Invalid user ID in allowedUsers"))
+      .max(100)
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (data) => data.classification !== undefined || data.allowedUsers !== undefined,
+    "At least one permission field is required"
+  );
 
 export const chatRequestSchema = z
   .object({

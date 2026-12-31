@@ -161,6 +161,7 @@ describe("RAGShield Phase 5 — Quarantine, Versioning & Admin Review", () => {
       .set("Cookie", alice.cookies)
       .set("X-CSRF-Token", alice.csrfToken)
       .field("title", "Flagged Doc")
+      .field("classification", "private")
       .attach("file", Buffer.from("Suspicious payload text."), {
         filename: "flagged.txt",
         contentType: "text/plain",

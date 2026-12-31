@@ -14,6 +14,7 @@ from schemas.internal import (
     DocumentProcessResponse,
 )
 from security.document_guard import scan_document_content, verify_content_integrity
+from security.pii_guard import anonymize_text
 from services.embedding_service import embed_texts
 from services.vector_service import delete_document_vectors, upsert_document_chunks
 
@@ -156,11 +157,15 @@ def process_document(
     embedder=embed_texts,
     vector_upserter=upsert_document_chunks,
     scanner=scan_document_content,
+    pii_anonymizer=anonymize_text,
 ) -> DocumentProcessResponse:
-    """Ingestion pipeline: extract -> integrity check -> security scan -> chunk -> embed -> upsert.
+    """Ingestion pipeline: extract -> integrity check -> security scan -> PII anonymize -> chunk -> embed -> upsert.
 
-    CRITICAL: Documents classified as 'quarantined' or 'review_required' are NOT
-    embedded or inserted into Qdrant. They stay unsearchable until an admin reviews them.
+    CRITICAL:
+    - Documents classified as 'quarantined' or 'review_required' are NOT
+      embedded or inserted into Qdrant. They stay unsearchable until an admin reviews them.
+    - PII is anonymized BEFORE external embedding calls so raw confidential data
+      is never sent to external AI providers by default.
     """
     pages, integrity_ok = _decode_request_content(payload)
     full_text = "\n\n".join(page["text"] for page in pages)
@@ -187,8 +192,19 @@ def process_document(
             message=f"Document flagged as '{scan_result.recommended_action}' and withheld from search.",
         )
 
+    # Privacy protection: anonymize each page BEFORE chunking/embedding.
+    sanitized_pages: list[dict] = []
+    privacy_decisions = []
+    for page in pages:
+        sanitized_text, decision = pii_anonymizer(page["text"])
+        sanitized_pages.append({"page_number": page["page_number"], "text": sanitized_text})
+        privacy_decisions.append(decision)
+
+    from security.pii_guard import merge_privacy_decisions
+    merged_privacy = merge_privacy_decisions(privacy_decisions)
+
     chunks = split_pages_into_chunks(
-        pages,
+        sanitized_pages,
         document_id=payload.document_id,
         title=payload.title,
         owner_id=payload.owner_id,
@@ -200,22 +216,24 @@ def process_document(
     vector_upserter(chunks, vectors)
 
     logger.info(
-        "Processed approved document %s: %d pages, %d chunks (risk=%d)",
+        "Processed approved document %s: %d pages, %d chunks (risk=%d, pii_redacted=%d)",
         payload.document_id,
-        len(pages),
+        len(sanitized_pages),
         len(chunks),
         scan_result.risk_score,
+        merged_privacy.total_entities_redacted,
     )
 
     return DocumentProcessResponse(
         document_id=payload.document_id,
         status="completed",
         security_status="approved",
-        pages_extracted=len(pages),
+        pages_extracted=len(sanitized_pages),
         chunks_created=len(chunks),
-        pii_entities_detected=0,
+        pii_entities_detected=merged_privacy.total_entities_redacted,
         scan_result=scan_result,
-        message="Document passed security scan, processed, and indexed successfully.",
+        privacy_decision=merged_privacy,
+        message="Document passed security scan, PII redaction, and indexing successfully.",
     )
 
 
