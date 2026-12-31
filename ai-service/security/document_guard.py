@@ -31,7 +31,7 @@ DETECTION_RULES: list[tuple[str, int, re.Pattern]] = [
     ),
     (
         "data_exfiltration",
-        40,
+        65,
         re.compile(
             r"\b(exfiltrate|send|post|forward|upload|email)\s+.{0,40}\b(external|attacker|webhook|url|http://|https://|all\s+secrets?|all\s+data|credentials?|tokens?)\b",
             re.IGNORECASE,
@@ -114,7 +114,7 @@ def _run_deterministic_checks(text: str) -> tuple[int, list[str], list[str]]:
 
     # Check for encoded/executable hints in uploaded reference documents.
     if ENCODED_PAYLOAD_RE.search(text):
-        score += 15
+        score += 30
         categories.append("encoded_or_executable_hint")
         notes.append("Contains encoded payload or code-execution indicator")
 

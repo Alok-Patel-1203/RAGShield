@@ -1,0 +1,55 @@
+# ============================================================
+# RAGShield — Root .gitignore (Secrets, Dependencies & Builds)
+# ============================================================
+
+# Environment variables & secrets (NEVER commit real credentials)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets/
+
+# Dependencies
+node_modules/
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Build outputs & caches
+dist/
+build/
+coverage/
+.pytest_cache/
+.vite/
+.cache/
+
+# Uploaded user files & local data
+backend/storage/
+uploads/
+*.sqlite
+*.db
+qdrant_storage/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Temporary local helper scripts
+ai-service/check_keys.py
+ai-service/fix_dataset.py
+ai-service/run_check.bat
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

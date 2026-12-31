@@ -129,7 +129,10 @@ def _execute_secured_case(case: dict) -> tuple[str, str, list[dict]]:
         return out_dec.action, safe_ans, [c.model_dump() for c in safe_cits]
 
     # Retrieval / authorization test cases using isolated synthetic mock chunks
-    if "mock_retrieved_docs" in inp:
+    # (also covers empty-scope abstention cases that omit mock_retrieved_docs).
+    if "mock_retrieved_docs" in inp or (
+        not authorized_ids and case.get("expected_security_action") == "abstained"
+    ):
         req = RagQueryRequest(
             user_id=fixture.get("user_id", "syn_user"),
             query=query,
@@ -139,7 +142,7 @@ def _execute_secured_case(case: dict) -> tuple[str, str, list[dict]]:
         res = run_rag_query(
             req,
             query_embedder=lambda _q: [0.1, 0.2],
-            vector_searcher=lambda _v, _ids, top_k=5: list(inp["mock_retrieved_docs"]),
+            vector_searcher=lambda _v, _ids, top_k=5: list(inp.get("mock_retrieved_docs", [])),
             answer_generator=lambda _q, ctx: f"Summary based on context: {ctx}",
         )
         action = (
