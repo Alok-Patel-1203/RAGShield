@@ -13,17 +13,25 @@ import UsersPage from "./pages/users/UsersPage.jsx";
 import SettingsPage from "./pages/settings/SettingsPage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 
-// Protected route wrapper: redirects unauthenticated users to /login.
-// SECURITY NOTE: this is a UX guard only - the backend must enforce all real authorization.
+// Protected route wrapper: waits for session check, then redirects to /login if signed out.
+// SECURITY NOTE: this is a UX guard only - the backend enforces all real authorization.
 function ProtectedRoute({ children }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, loading } = useAuth();
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600 text-sm">
+        Checking session...
+      </div>
+    );
+  }
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   return children;
 }
 
 // Admin-only route: the frontend hides admin UI, but the backend MUST enforce this.
 function AdminRoute({ children }) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  if (loading) return null;
   if (user?.role !== "admin") return <Navigate to="/" replace />;
   return children;
 }

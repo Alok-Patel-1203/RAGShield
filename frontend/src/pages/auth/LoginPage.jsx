@@ -106,7 +106,7 @@ export default function LoginPage() {
         </div>
 
         <p className="mt-4 text-center text-xs text-slate-400">
-          Demo mode: use any valid email and any password.
+          Sessions are stored in HttpOnly cookies verified by the Express backend.
         </p>
       </div>
     </div>

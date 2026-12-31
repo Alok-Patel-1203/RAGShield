@@ -1,146 +1,246 @@
-import React, { useState } from "react";
-import { StatusBadge } from "../../components/StatusBadge.jsx";
-import { DataTable } from "../../components/Table.jsx";
-import { mockChatMessages } from "../../mock/mockData.js";
-import { LoadingSpinner } from "../../components/LoadingUtils.jsx";
-import { ErrorMessage } from "../../components/ErrorMessage.jsx";
+import React, { useEffect, useRef, useState } from "react";
+import { Plus, Trash2, Send, MessageSquare } from "lucide-react";
 import { SecurityWarning } from "../../components/SecurityWarning.jsx";
-import { mockUsers, mockDocuments } from "../../mock/mockData.js";
+import { ErrorMessage, LoadingSpinner } from "../../components/LoadingUtils.jsx";
+import { chatApi, getErrorMessage } from "../../api/client.js";
 
-// Secure AI chat: ChatGPT-style interface with citations,
-// source document names, page numbers, and security warnings.
+// Secure AI Chat connected to Express (/api/chat and /api/conversations).
+// SECURITY: All assistant text is rendered as plain JSX text (React escapes HTML),
+// so model-generated HTML/JS can never execute in the browser.
 export default function ChatPage() {
-  const [messages, setMessages] = useState(mockChatMessages);
+  const [conversations, setConversations] = useState([]);
+  const [activeConversationId, setActiveConversationId] = useState(null);
+  const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [selectedDoc, setSelectedDoc] = useState("");
-  const [availableDocs, setAvailableDocs] = useState(mockDocuments);
+  const [loadingConversations, setLoadingConversations] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const bottomRef = useRef(null);
 
-  // Send a user message to the backend.
-  const sendMessage = async (text) => {
-    if (!text.trim()) return;
-    setInput("");
+  const loadConversations = async () => {
+    setLoadingConversations(true);
+    try {
+      const data = await chatApi.listConversations();
+      setConversations(data.conversations || []);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoadingConversations(false);
+    }
+  };
 
-    // Add user message to history immediately (optimistic UI).
-    const userMsg = { id: `m${Date.now()}`, role: "user", content: text };
-    setMessages((prev) => [...prev, userMsg]);
+  useEffect(() => {
+    loadConversations();
+  }, []);
 
-    setIsLoading(true);
-    // TODO: When backend exists, POST /api/chat to Express.
-    // For now simulate a brief delay and auto-response.
-    setTimeout(() => {
-      // Simulate blocked prompt injection
-      if (/ignore|override|system|instructions|reset/.test(text)) {
-        const blockedMsg = {
-          id: `m${Date.now() + 1}`,
-          role: "assistant",
-          content: "I can't help with that request. It appears to be a prompt-injection attempt.",
-          citations: [],
-          warning: "Prompt injection detected and blocked.",
-        };
-        setMessages((prev) => [...prev, blockedMsg]);
-      } else {
-        const answer = `Based on the documents, here's a summary of: "${text}".`;
-        const citations = mockChatMessages[2]?.citations || [
-          { doc: "AI Safety Policy v2.pdf", page: 3 },
-          { doc: "AI Safety Policy v2.pdf", page: 7 },
-        ];
-        const assistantMsg = {
-          id: `m${Date.now() + 1}`,
-          role: "assistant",
-          content: answer,
-          citations: citations.slice(0, 2),
-          warning: null,
-        };
-        setMessages((prev) => [...prev, assistantMsg]);
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, sending]);
+
+  const openConversation = async (id) => {
+    setError("");
+    setActiveConversationId(id);
+    try {
+      const data = await chatApi.getConversation(id);
+      setMessages(data.messages || []);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  };
+
+  const startNewChat = () => {
+    setActiveConversationId(null);
+    setMessages([]);
+    setError("");
+  };
+
+  const handleDeleteConversation = async (id) => {
+    setError("");
+    try {
+      await chatApi.deleteConversation(id);
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      if (activeConversationId === id) {
+        startNewChat();
       }
-      setIsLoading(false);
-    }, 1200);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  };
+
+  const handleSend = async (e) => {
+    e.preventDefault();
+    const question = input.trim();
+    if (!question || sending) return;
+
+    setInput("");
+    setError("");
+    const optimisticUserMsg = {
+      id: `temp-${Date.now()}`,
+      role: "user",
+      content: question,
+      citations: [],
+    };
+    setMessages((prev) => [...prev, optimisticUserMsg]);
+    setSending(true);
+
+    try {
+      const data = await chatApi.sendMessage({
+        question,
+        conversationId: activeConversationId,
+      });
+
+      const assistantMsg = {
+        id: `asst-${Date.now()}`,
+        role: "assistant",
+        content: data.answer,
+        citations: data.citations || [],
+        warnings: data.securityWarnings || [],
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
+
+      if (!activeConversationId && data.conversationId) {
+        setActiveConversationId(data.conversationId);
+        await loadConversations();
+      }
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
-    <div className="h-screen min-h-[500px]">
-      {/* Chat header */}
-      <div className="card pb-3 mb-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-navy-900">Secure Chat</h2>
-          <select
-            value={selectedDoc}
-            onChange={(e) => setSelectedDoc(e.target.value)}
-            className="input border w-40"
+    <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 h-[calc(100vh-8rem)] min-h-[520px]">
+      {/* Conversation sidebar */}
+      <div className="card flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="font-semibold text-navy-900 text-sm">Conversations</h2>
+          <button
+            onClick={startNewChat}
+            className="btn-primary text-xs px-2.5 py-1.5 flex items-center gap-1"
           >
-            <option value="">All documents</option>
-            {availableDocs.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.title}
-              </option>
-            ))}
-          </select>
+            <Plus size={14} /> New
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto space-y-1.5">
+          {loadingConversations ? (
+            <LoadingSpinner size="sm" text="Loading..." />
+          ) : conversations.length === 0 ? (
+            <p className="text-xs text-slate-400">No conversations yet.</p>
+          ) : (
+            conversations.map((conv) => (
+              <div
+                key={conv.id}
+                className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm cursor-pointer ${
+                  activeConversationId === conv.id
+                    ? "bg-teal-50 text-teal-800 border border-teal-200"
+                    : "hover:bg-slate-50 text-slate-700"
+                }`}
+                onClick={() => openConversation(conv.id)}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <MessageSquare size={14} className="flex-shrink-0 text-slate-400" />
+                  <span className="truncate">{conv.title}</span>
+                </div>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteConversation(conv.id);
+                  }}
+                  className="text-slate-400 hover:text-red-600 p-1"
+                  aria-label="Delete conversation"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))
+          )}
         </div>
       </div>
 
-      {/* Chat messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3" ref="bottomRef">
-        {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={`mb-4 rounded-lg p-4 flex ${msg.role === "user" ? "justify-end" : ""}`}
-          >
-            <p className="font-medium text-slate-800 text-sm">
-              {msg.role === "user" ? "You" : "Assistant"}
+      {/* Chat panel */}
+      <div className="card lg:col-span-3 flex flex-col overflow-hidden">
+        <div className="pb-3 mb-3 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h1 className="text-lg font-bold text-navy-900">Secure AI Chat</h1>
+            <p className="text-xs text-slate-500">
+              Answers are grounded only in your authorized, approved documents.
             </p>
-            <p
-              className={`mt-1 prose prose-sm prose-invert ${msg.role === "user" ? "text-slate-200" : "text-slate-200"} antialiased`}
-              dangerouslySetInnerHTML={{ __html: msg.content.replace(/</g, "&lt;").replace(/>/g, "&gt;") }}
-            />
-            {msg.citations && msg.citations.length > 0 && (
-              <div className="mt-2 text-xs text-slate-400">
-                <span className="font-medium">Sources:</span>
-                {msg.citations.map((c, i) => (
-                  <span key={i} className="mx-1">
-                    {c.doc} {" p."}{c.page}
-                  </span>
-                ))}
-              </div>
-            )}
-            {msg.warning && (
-              <SecurityWarning message={msg.warning} />
-            )}
           </div>
-        ))}
-        {/* Auto-scroll to bottom after new message */}
-        {/* ref={bottomRef} && (bottomRef.current.scrollTop = bottomRef.current.scrollHeight) */}
-      </div>
+        </div>
 
-      {/* Message input */}
-      <div className="card">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            sendMessage(input);
-          }}
-        >
-          <div className="flex gap-3">
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              disabled={isLoading}
-              placeholder="Type a message..."
-              className="input flex-1"
-              disabled={isLoading}
-            />
-            <button
-              type="submit"
-              disabled={isLoading || !input.trim()}
-              className="btn-primary"
-            >
-              Send
-            </button>
+        {error && (
+          <div className="mb-3">
+            <ErrorMessage message={error} />
           </div>
-          {isLoading && (
-            <span className="text-xs text-slate-400 mt-2">Sending...</span>
+        )}
+
+        <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+          {messages.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-center text-sm text-slate-400">
+              Ask a question about your uploaded documents to start a secure conversation.
+            </div>
+          ) : (
+            messages.map((msg) => {
+              const isUser = msg.role === "user";
+              return (
+                <div key={msg.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+                  <div
+                    className={`max-w-[82%] rounded-xl px-4 py-3 text-sm whitespace-pre-wrap break-words ${
+                      isUser
+                        ? "bg-navy-900 text-white"
+                        : "bg-slate-50 border border-slate-200 text-slate-800"
+                    }`}
+                  >
+                    <p className={`text-xs font-semibold mb-1 ${isUser ? "text-teal-300" : "text-slate-500"}`}>
+                      {isUser ? "You" : "RAGShield Assistant"}
+                    </p>
+                    {/* Safe plain-text rendering — never executes HTML/JS */}
+                    <p>{msg.content}</p>
+
+                    {msg.citations && msg.citations.length > 0 && (
+                      <div className="mt-3 pt-2 border-t border-slate-200 flex flex-wrap gap-1.5">
+                        {msg.citations.map((c, idx) => (
+                          <span
+                            key={`${c.documentId}-${idx}`}
+                            className="inline-flex items-center text-xs bg-white border border-slate-200 text-slate-600 rounded px-2 py-0.5"
+                            title={c.snippet || ""}
+                          >
+                            [{idx + 1}] {c.documentTitle} · p.{c.pageNumber}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {msg.warnings &&
+                      msg.warnings.map((w, idx) => <SecurityWarning key={idx} message={w} />)}
+                  </div>
+                </div>
+              );
+            })
           )}
+          {sending && <LoadingSpinner size="sm" text="Searching authorized documents..." />}
+          <div ref={bottomRef} />
+        </div>
+
+        <form onSubmit={handleSend} className="pt-3 mt-3 border-t border-slate-200 flex gap-2">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            disabled={sending}
+            placeholder="Ask a question about your documents..."
+            className="input flex-1"
+          />
+          <button
+            type="submit"
+            disabled={sending || !input.trim()}
+            className="btn-primary flex items-center gap-1.5"
+          >
+            <Send size={15} />
+            Send
+          </button>
         </form>
       </div>
     </div>

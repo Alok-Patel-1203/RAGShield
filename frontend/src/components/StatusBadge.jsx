@@ -9,6 +9,7 @@ export function StatusBadge({ status }) {
   const variants = {
     approved: "bg-teal-100 text-teal-700",
     quarantined: "bg-red-100 text-red-700",
+    review_required: "bg-amber-100 text-amber-800",
     rejected: "bg-red-100 text-red-700",
     processing: "bg-amber-100 text-amber-700",
     pending: "bg-slate-100 text-slate-700",
